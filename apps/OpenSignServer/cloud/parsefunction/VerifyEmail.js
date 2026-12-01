@@ -1,6 +1,9 @@
 export default async function VerifyEmail(request) {
   try {
-    if (!request?.user) {
+    const jwttoken = request?.headers?.jwttoken;
+    let user = request?.user;
+
+    if (!user) {
       throw new Parse.Error(Parse.Error.INVALID_SESSION_TOKEN, 'User is not authenticated.');
     } else {
       let otpN = request.params.otp;
