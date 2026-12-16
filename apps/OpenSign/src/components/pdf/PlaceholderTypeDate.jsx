@@ -36,7 +36,14 @@ export function renderDate(type, context) {
         (iswidgetEnable || props?.data?.Role === "prefill")
       ) {
         return (
-          <div className="h-full w-full" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="h-full w-full"
+            onClick={(e) => {
+              // Keep calendar-portal clicks inside the picker; let clicks on
+              // the date input bubble to the widget wrapper to select it.
+              if (!e.target?.closest?.("input")) e.stopPropagation();
+            }}
+          >
             <DatePicker
               selected={
                 savedMoment && savedMoment.isValid()

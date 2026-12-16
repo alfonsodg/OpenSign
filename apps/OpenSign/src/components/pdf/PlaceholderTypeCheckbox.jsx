@@ -77,9 +77,6 @@ export function renderCheckbox(type, context) {
                           ? !!selectCheckbox(ind, selectedCheckbox)
                           : false
                     }
-                    onClick={(e) => {
-                      if (isAuthoring) e.stopPropagation();
-                    }}
                     onChange={(e) => {
                       if (!isAuthoring) return;
                       const isChecked = e.target.checked;

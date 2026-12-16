@@ -42,9 +42,6 @@ function renderInlineText(context, cols) {
       cols={cols}
       readOnly={!canEditInline}
       disabled={props.isNeedSign && isReadOnly}
-      onClick={(event) => {
-        if (canEditInline) event.stopPropagation();
-      }}
       onChange={handleInlineTextChange}
     />
   );
@@ -97,9 +94,6 @@ export function renderText(type, context) {
             WebkitTextSecurity: props.pos?.options?.isMasked ? "disc" : "none"
           }}
           className={`w-full resize-none overflow-hidden text-base-content item-center outline-none ${inlineError ? "border-2 border-red-500" : ""}`}
-          onClick={(e) => {
-            if (canEditInline) e.stopPropagation();
-          }}
           onChange={(e) => {
             if (canEditInline) {
               const val = e.target.value;
@@ -163,9 +157,6 @@ export function renderText(type, context) {
             WebkitTextSecurity: props.pos?.options?.isMasked ? "disc" : "none"
           }}
           className={`w-full resize-none overflow-hidden text-base-content item-center outline-none ${inlineError ? "border-2 border-red-500" : ""}`}
-          onClick={(e) => {
-            if (canEditInline) e.stopPropagation();
-          }}
           onChange={(e) => {
             if (canEditInline) {
               const val = e.target.value;

@@ -34,6 +34,10 @@ import { useGuidelinesContext } from "../../context/GuidelinesContext";
 import DatePicker from "react-datepicker";
 import DateWidgetModal from "../../primitives/DateWidgetModal";
 import { dateFormat, widgetNamesArr } from "../../utils";
+import {
+  isEventInsideWidget,
+  shouldLinkSignerOnPlaceholderClick
+} from "./inlineFieldSelection";
 
 /**
  * Custom input UI for DatePicker
@@ -180,7 +184,7 @@ function Placeholder(props) {
       format,
       props.fontSize || props.pos?.options?.fontSize || 12,
       props.fontColor || props.pos?.options?.fontColor || "black",
-      formdata,
+      formdata
     );
   };
   //Date-picker- accept date - Thu Dec 30 2025 00:00:00 GMT+0530 (India Standard Time)
@@ -223,15 +227,15 @@ function Placeholder(props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectDate]);
 
-  const handleOnClickPlaceholder = async () => {
+  const handleOnClickPlaceholder = async (event) => {
+    if (!isEventInsideWidget(event)) return;
     props?.setIsReqSignTourDisabled && props?.setIsReqSignTourDisabled(true);
     //'props.isOpenSignPad' variable is used to check flow to open signature pad for finish document
     //request sign, signyourself, selfsign,public-sign, kiosk mode
     if (
       props.isOpenSignPad &&
       !props.isDragging &&
-      (!props.pos.options?.isReadOnly
-      ) &&
+      !props.pos.options?.isReadOnly &&
       props?.data?.Role !== "prefill" &&
       props.data?.Id === props.uniqueId
     ) {
@@ -243,42 +247,42 @@ function Placeholder(props) {
       if (props?.ispublicTemplate) {
         props.handleUserDetails();
       } else {
-          if (props?.isNeedSign) {
-            //funcion is used to highlight widgets on top when click any widget if two widgets on overlap
-            const getCurrentSignerPos = props.xyPosition.find(
-              (x) => x.Id === props.uniqueId
-            );
-            const updateZindex = handleHeighlightWidget(
-              getCurrentSignerPos,
-              props.pos.key,
-              props.widgetPageNum
-            );
-            const updatesignerPos = props.xyPosition.map((x) =>
-              x.Id === props.uniqueId ? { ...x, placeHolder: updateZindex } : x
-            );
-            props.setXyPosition(updatesignerPos);
-          }
-          props?.closeWidgetTour?.();
-          // Inline editing: text widgets are edited in-field; only open the
-          // modal for non-text widgets (signature, image, stamp, etc.).
-          // Types edited in place. Signature, stamp, initials and image stay
-          // on the modal because they need a drawing pad or a file picker.
-          const inlineTypes = [
-            "text",
-            textInputWidget,
-            "name",
-            "company",
-            "job title",
-            "email",
-            "checkbox",
-            radioButtonWidget,
-            "dropdown",
-            "date",
-            cellsWidget
-          ];
-          if (!inlineTypes.includes(props.pos.type)) {
-            dispatch(setIsShowModal({ [props.pos.key]: true }));
-          }
+        if (props?.isNeedSign) {
+          //funcion is used to highlight widgets on top when click any widget if two widgets on overlap
+          const getCurrentSignerPos = props.xyPosition.find(
+            (x) => x.Id === props.uniqueId
+          );
+          const updateZindex = handleHeighlightWidget(
+            getCurrentSignerPos,
+            props.pos.key,
+            props.widgetPageNum
+          );
+          const updatesignerPos = props.xyPosition.map((x) =>
+            x.Id === props.uniqueId ? { ...x, placeHolder: updateZindex } : x
+          );
+          props.setXyPosition(updatesignerPos);
+        }
+        props?.closeWidgetTour?.();
+        // Inline editing: text widgets are edited in-field; only open the
+        // modal for non-text widgets (signature, image, stamp, etc.).
+        // Types edited in place. Signature, stamp, initials and image stay
+        // on the modal because they need a drawing pad or a file picker.
+        const inlineTypes = [
+          "text",
+          textInputWidget,
+          "name",
+          "company",
+          "job title",
+          "email",
+          "checkbox",
+          radioButtonWidget,
+          "dropdown",
+          "date",
+          cellsWidget
+        ];
+        if (!inlineTypes.includes(props.pos.type)) {
+          dispatch(setIsShowModal({ [props.pos.key]: true }));
+        }
       }
     }
     //placeholder, template flow
@@ -290,7 +294,13 @@ function Placeholder(props) {
         });
       if (props?.data?.Role !== "prefill") {
         //this condition is used open signers attach modal but it should only open when widgets already selected
-        if (props?.currWidgetsDetails?.key === props.pos?.key) {
+        if (
+          shouldLinkSignerOnPlaceholderClick({
+            currWidgetsDetailsKey: props?.currWidgetsDetails?.key,
+            widgetKey: props.pos?.key,
+            eventTarget: event?.target
+          })
+        ) {
           props.handleLinkUser(props.data.Id);
         }
         props.setUniqueId && props.setUniqueId(props.data.Id);
@@ -345,8 +355,7 @@ function Placeholder(props) {
       isSelfSign
     ) {
       props.handleTextSettingModal(true);
-    }
-    else {
+    } else {
       props?.handleNameModal && props?.handleNameModal(true);
     }
 
@@ -482,9 +491,7 @@ function Placeholder(props) {
                 !props.isSignYourself &&
                 !props.isSelfSign &&
                 props?.pos?.type &&
-                ![
-                  "date",
-                ].includes(props.pos.type) && (
+                !["date"].includes(props.pos.type) && (
                   <i
                     onPointerDown={(e) => {
                       e.stopPropagation();
@@ -508,8 +515,8 @@ function Placeholder(props) {
               {/* condition for usericon to display for all widgets except prefill widgets, QES widgets, signyour-self and self-sign flow */}
               {!props.isSignYourself &&
                 !props.isSelfSign &&
-                props?.data?.Role !== "prefill" &&
-                 ( <i
+                props?.data?.Role !== "prefill" && (
+                  <i
                     data-tut="assignSigner"
                     className="fa-light fa-user icon text-[#188ae2] right-[32px] -top-[18px]"
                     onClick={(e) => {
@@ -587,12 +594,19 @@ function Placeholder(props) {
             ></i>
           )}
           {props.isPlaceholder &&
-            ["text", textInputWidget, "name", "company", "job title", "email"].includes(
-              props.pos.type
-            ) && (
+            [
+              "text",
+              textInputWidget,
+              "name",
+              "company",
+              "job title",
+              "email"
+            ].includes(props.pos.type) && (
               <i
                 className={`fa-light ${props.pos?.options?.isMasked ? "fa-eye-slash" : "fa-eye"} icon text-[#188ae2] right-[34px] -top-[18px]`}
-                title={props.pos?.options?.isMasked ? "Unmask field" : "Mask field"}
+                title={
+                  props.pos?.options?.isMasked ? "Unmask field" : "Mask field"
+                }
                 onClick={(e) => {
                   e.stopPropagation();
                   const isMasked = !props.pos?.options?.isMasked;
@@ -604,20 +618,24 @@ function Placeholder(props) {
                       const signerId = props.data?.Id || props.uniqueId;
                       return prev.map((item) => {
                         if (item.Id !== signerId) return item;
-                        const placeHolder = (item.placeHolder || []).map((page) =>
-                          page.pageNumber !== props.widgetPageNum
-                            ? page
-                            : {
-                                ...page,
-                                pos: page.pos.map((widget) =>
-                                  widget.key === props.pos.key
-                                    ? {
-                                        ...widget,
-                                        options: { ...widget.options, isMasked }
-                                      }
-                                    : widget
-                                )
-                              }
+                        const placeHolder = (item.placeHolder || []).map(
+                          (page) =>
+                            page.pageNumber !== props.widgetPageNum
+                              ? page
+                              : {
+                                  ...page,
+                                  pos: page.pos.map((widget) =>
+                                    widget.key === props.pos.key
+                                      ? {
+                                          ...widget,
+                                          options: {
+                                            ...widget.options,
+                                            isMasked
+                                          }
+                                        }
+                                      : widget
+                                  )
+                                }
                         );
                         return { ...item, placeHolder };
                       });
@@ -648,11 +666,11 @@ function Placeholder(props) {
               />
             )}
           {/* copy icon for all widgets (except QES) */}
-            <i
-              className="fa-light fa-copy icon text-[#188ae2] right-[12px] -top-[18px] "
-              onClick={(e) => handleCopyPlaceholder(e)}
-              onTouchEnd={(e) => handleCopyPlaceholder(e)}
-            ></i>
+          <i
+            className="fa-light fa-copy icon text-[#188ae2] right-[12px] -top-[18px] "
+            onClick={(e) => handleCopyPlaceholder(e)}
+            onTouchEnd={(e) => handleCopyPlaceholder(e)}
+          ></i>
           {/* delete icon for all widgets */}
           <i
             className="fa-light fa-trash-can icon text-[#188ae2] -right-[8px] -top-[18px] "
@@ -857,7 +875,6 @@ function Placeholder(props) {
     });
   };
 
-
   return (
     <>
       {/*  Check if a text widget (prefill type) exists. Once the user enters a value and clicks outside or the widget becomes non-selectable, it should appear as plain text (just like embedded text in a document). When the user clicks on the text again, it should become editable. */}
@@ -906,9 +923,7 @@ function Placeholder(props) {
             WebkitTextSecurity: props.pos?.options?.isMasked ? "disc" : "none"
           }}
         >
-          {
-                props.pos?.options?.response
-          }
+          {props.pos?.options?.response}
         </span>
       ) : (
         <Rnd
@@ -975,9 +990,7 @@ function Placeholder(props) {
             opacity:
               props.isNeedSign && props.data?.Id !== props?.uniqueId && "0.4",
             background:
-              props?.data?.Role === "prefill"
-                ? "transparent"
-                : widgetBackground
+              props?.data?.Role === "prefill" ? "transparent" : widgetBackground
           }}
           onDrag={(_, d) => {
             props?.handleTabDrag?.(props.pos.key);
@@ -1131,8 +1144,8 @@ function Placeholder(props) {
               height: "100%",
               zIndex: "10"
             }}
-            onTouchEnd={() => handleOnClickPlaceholder()}
-            onClick={() => handleOnClickPlaceholder()}
+            onTouchEnd={(event) => handleOnClickPlaceholder(event)}
+            onClick={(event) => handleOnClickPlaceholder(event)}
           >
             {props.pos.key === props?.currWidgetsDetails?.key && (
               <PlaceholderIcon />

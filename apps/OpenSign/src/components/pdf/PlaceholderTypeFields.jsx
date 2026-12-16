@@ -44,9 +44,6 @@ export function renderField(type, context) {
           }}
           name="text"
           readOnly={!canEditInline}
-          onClick={(event) => {
-            if (canEditInline) event.stopPropagation();
-          }}
           onChange={handleInlineTextChange}
           disabled={props.isNeedSign && isReadOnly}
           cols="50"
@@ -172,7 +169,6 @@ export function renderField(type, context) {
                       flexShrink: 0
                     }}
                     checked={selectedValue.includes(optionLabel)}
-                    onClick={(e) => e.stopPropagation()}
                     onChange={(e) => {
                       const next = e.target.checked
                         ? [...selectedValue, optionLabel]
@@ -210,7 +206,6 @@ export function renderField(type, context) {
               );
             }
           }}
-          onClick={(e) => e.stopPropagation()}
           className="w-full h-full text-base-content outline-none bg-transparent"
           style={{ fontSize: fontSize, color: fontColor }}
         >
