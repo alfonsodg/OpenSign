@@ -26,13 +26,10 @@ globalThis.localStorage = {
 
 const axios = (await import("axios")).default;
 const Parse = (await import("parse")).default;
-const { fetchImageBase64, changeImageWH } = await import(
-  "./imageHandling.js"
-);
+const { fetchImageBase64, changeImageWH } = await import("./imageHandling.js");
 const { getTenantDetails } = await import("./tenantDownloads.js");
-const { signPdfFun, createDocument, getFirstLetter } = await import(
-  "./UtilsPart05.js"
-);
+const { signPdfFun, createDocument, getFirstLetter } =
+  await import("./UtilsPart05.js");
 
 const signatureWidgets = (signUrl) => [
   { pos: [{ type: "signature", SignUrl: signUrl }] }
@@ -61,9 +58,9 @@ beforeEach(() => {
 
 describe("signPdfFun", () => {
   it("rejects a missing pdf payload without any cloud call", async () => {
-    await expect(signPdfFun("", "d1", "s1", "o1", [], "Signed")).resolves.toEqual(
-      { status: "error", message: "No PDF data to sign." }
-    );
+    await expect(
+      signPdfFun("", "d1", "s1", "o1", [], "Signed")
+    ).resolves.toEqual({ status: "error", message: "No PDF data to sign." });
     expect(Parse.Cloud.run).not.toHaveBeenCalled();
   });
 
@@ -77,7 +74,14 @@ describe("signPdfFun", () => {
 
   it("signs without tenant lookup or signature payload on the QES path", async () => {
     Parse.Cloud.run.mockResolvedValue({ objectId: "signed1" });
-    const res = await signPdfFun("base64pdf", "d1", "s1", undefined, [], undefined);
+    const res = await signPdfFun(
+      "base64pdf",
+      "d1",
+      "s1",
+      undefined,
+      [],
+      undefined
+    );
     expect(getTenantDetails).not.toHaveBeenCalled();
     expect(Parse.Cloud.run).toHaveBeenCalledWith("signPdf", {
       pdfFile: "base64pdf",
@@ -85,7 +89,8 @@ describe("signPdfFun", () => {
       userId: "s1",
       isCustomCompletionMail: false,
       signature: "",
-      activity: "Signed"
+      activity: "Signed",
+      notifyNextSigner: false
     });
     expect(res).toEqual({ objectId: "signed1" });
   });
@@ -197,7 +202,9 @@ describe("signPdfFun", () => {
 
 describe("createDocument", () => {
   it("does nothing without a template", async () => {
-    await expect(createDocument([], [], [], null, false)).resolves.toBeUndefined();
+    await expect(
+      createDocument([], [], [], null, false)
+    ).resolves.toBeUndefined();
     expect(axios.post).not.toHaveBeenCalled();
   });
 
@@ -262,7 +269,13 @@ describe("createDocument", () => {
     axios.post.mockResolvedValue({
       data: { result: { objectId: "doc2" } }
     });
-    await createDocument([templateDoc({ TimeToCompleteDays: "30" })], [], [], null, false);
+    await createDocument(
+      [templateDoc({ TimeToCompleteDays: "30" })],
+      [],
+      [],
+      null,
+      false
+    );
     expect(axios.post).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
