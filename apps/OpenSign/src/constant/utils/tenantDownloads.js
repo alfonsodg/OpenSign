@@ -5,6 +5,8 @@ import { saveAs } from "file-saver";
 import i18n from "../../i18n";
 import { persistBrandPresentation } from "../brandPresentation";
 import { buildDownloadFilename } from "../../utils/fileUtils";
+import { getErrorMessage } from "../../utils/creditErrors";
+import { recordOtpLockout } from "../../hook/useOtpLockout";
 import { appName } from "./coreConstants.js";
 
 export const getAppLogo = async () => {
@@ -43,13 +45,21 @@ export const getAppLogo = async () => {
   }
 };
 
-export const getTenantDetails = async (objectId, contactId) => {
+export const getTenantDetails = async (
+  objectId,
+  contactId,
+  excludeCounts = false
+) => {
   try {
     const url = `${localStorage.getItem("baseUrl")}functions/gettenant`;
     const parseAppId = localStorage.getItem("parseAppId");
     const accesstoken = localStorage.getItem("accesstoken");
     const token = { "X-Parse-Session-Token": accesstoken };
-    const data = { userId: objectId, contactId: contactId };
+    const data = {
+      userId: objectId,
+      contactId: contactId,
+      excludeCounts: excludeCounts
+    };
     const res = await axios.post(url, data, {
       headers: {
         "Content-Type": "application/json",
@@ -121,7 +131,16 @@ export const convertPdfArrayBuffer = async (url) => {
   }
 };
 
-export const handleSendOTP = async (email) => {
+export const getEmailVerificationError = (error, email) => {
+  const otpError = error.response?.data || error;
+  if (recordOtpLockout(email, otpError)) return i18n.t("otp-locked");
+  return otpError.code === 1010
+    ? i18n.t("otp-expired")
+    : getErrorMessage(error) || i18n.t("something-went-wrong-mssg");
+};
+
+//`handleSendOTP` function is used to send otp on user's email using `SendOTPMailV1` cloud function
+export const handleSendOTP = async (email, { throwOnError = false } = {}) => {
   try {
     let url = `${localStorage.getItem("baseUrl")}functions/SendOTPMailV1`;
     const headers = {
@@ -131,9 +150,15 @@ export const handleSendOTP = async (email) => {
     const body = {
       email: email
     };
-    await axios.post(url, body, { headers: headers });
+    const response = await axios.post(url, body, { headers: headers });
+    if (response.data?.result !== "Otp send") {
+      throw new Error(i18n.t("something-went-wrong-mssg"));
+    }
+    return true;
   } catch (error) {
-    alert(error.message);
+    if (throwOnError) throw error;
+    alert(getEmailVerificationError(error, email));
+    return false;
   }
 };
 

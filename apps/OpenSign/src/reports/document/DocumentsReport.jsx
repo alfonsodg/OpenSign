@@ -677,7 +677,7 @@ const DocumentsReport = (props) => {
     const headers = {
       "Content-Type": "application/json",
       "X-Parse-Application-Id": localStorage.getItem("parseAppId"),
-      sessionToken: localStorage.getItem("accesstoken")
+      "X-Parse-Session-Token": localStorage.getItem("accesstoken")
     };
     let params = {
       replyto: doc?.SenderMail || doc?.ExtUserPtr?.Email || "",
@@ -734,6 +734,7 @@ const DocumentsReport = (props) => {
   // `handleQuickSendClose` is trigger when bulk send component trigger close event
   const handleQuickSendClose = (status, count) => {
     setIsBulkSend({});
+    if (status === "cancel") return;
     if (status === "success") {
       showAlert("success", count + " " + t("document-sent-alert"));
     } else {

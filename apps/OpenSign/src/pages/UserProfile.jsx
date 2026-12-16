@@ -1,7 +1,4 @@
-import React, {
-  useState,
-  useEffect,
-} from "react";
+import React, { useState, useEffect } from "react";
 import { Navigate, useNavigate } from "react-router";
 import Parse from "parse";
 import { SaveFileSize } from "../constant/saveFileSize";
@@ -15,8 +12,10 @@ import axios from "axios";
 import Tooltip from "../primitives/Tooltip";
 import {
   getSecureUrl,
-  handleSendOTP
+  handleSendOTP,
+  getEmailVerificationError
 } from "../constant/Utils";
+import useOtpLockout from "../hook/useOtpLockout";
 import ModalUi from "../primitives/ModalUi";
 import Loader from "../primitives/Loader";
 import { useTranslation } from "react-i18next";
@@ -51,6 +50,9 @@ function UserProfile() {
   );
   const [isVerifyModal, setIsVerifyModal] = useState(false);
   const [otp, setOtp] = useState("");
+  const otpEmail =
+    (email || "").toLowerCase().trim() || Parse.User.current()?.getEmail();
+  const otpLocked = useOtpLockout(otpEmail);
   const [otpLoader, setOtpLoader] = useState(false);
   const [isEmailVerified, setIsEmailVerified] = useState(false);
   const [isdeleteModal, setIsdeleteModal] = useState(false);
@@ -118,10 +120,14 @@ function UserProfile() {
                   Name: res.name,
                   Phone: res?.phone || ""
                 });
-                if (emailToSave !== (originalEmail || "").toLowerCase().trim()) {
+                if (
+                  emailToSave !== (originalEmail || "").toLowerCase().trim()
+                ) {
                   // The new address has to be verified before it is applied.
-                  await handleSendOTP(emailToSave);
-                  setIsVerifyModal(true);
+                  if (await handleSendOTP(emailToSave)) {
+                    setOtp("");
+                    setIsVerifyModal(true);
+                  }
                 } else {
                   alert(t("profile-update-alert"));
                   setEditMode(false);
@@ -153,7 +159,7 @@ function UserProfile() {
         Name: obj.Name,
         JobTitle: jobTitle,
         Company: company,
-        Language: obj?.language || "",
+        Language: obj?.language || ""
       };
 
       await axios.put(
@@ -234,10 +240,14 @@ function UserProfile() {
 
   //`handleVerifyBtn` function is used to send otp on user mail
   const handleVerifyBtn = async () => {
-    setIsVerifyModal(true);
+    setOtpLoader(true);
     const targetEmail =
       (email || "").toLowerCase().trim() || Parse.User.current().getEmail();
-    await handleSendOTP(targetEmail);
+    if (await handleSendOTP(targetEmail)) {
+      setOtp("");
+      setIsVerifyModal(true);
+    }
+    setOtpLoader(false);
   };
   const handleCloseVerifyModal = async () => {
     setIsVerifyModal(false);
@@ -297,7 +307,7 @@ function UserProfile() {
       setOtp("");
       setIsVerifyModal(false);
     } catch (error) {
-      alert(error.message);
+      alert(getEmailVerificationError(error, otpEmail));
     } finally {
       setOtpLoader(false);
     }
@@ -308,9 +318,12 @@ function UserProfile() {
     setOtpLoader(true);
     const targetEmail =
       (email || "").toLowerCase().trim() || Parse.User.current().getEmail();
-    await handleSendOTP(targetEmail);
+    const sent = await handleSendOTP(targetEmail);
     setOtpLoader(false);
-    alert(t("otp-sent-alert"));
+    if (sent) {
+      setOtp("");
+      alert(t("otp-sent-alert"));
+    }
   };
 
   const handleCancel = () => {
@@ -415,7 +428,7 @@ function UserProfile() {
                   <button
                     type="button"
                     onClick={(e) => {
-                        editmode ? handleSubmit(e) : setEditMode(true);
+                      editmode ? handleSubmit(e) : setEditMode(true);
                     }}
                     className="op-btn op-btn-primary os-profile-header-button"
                   >
@@ -433,7 +446,7 @@ function UserProfile() {
                       editmode ? handleCancel() : navigate("/changepassword")
                     }
                     className={
-                          "op-btn op-btn-secondary os-profile-header-button"
+                      "op-btn op-btn-secondary os-profile-header-button"
                     }
                   >
                     <i
@@ -578,6 +591,7 @@ function UserProfile() {
                           <button
                             type="button"
                             onClick={() => handleVerifyBtn()}
+                            disabled={otpLocked}
                             className="op-link op-link-accent os-profile-verify-button"
                           >
                             {t("verify")}
@@ -677,6 +691,7 @@ function UserProfile() {
               ) : (
                 <form onSubmit={(e) => handleVerifyEmail(e)}>
                   <div className="px-6 py-3 text-base-content">
+                    {otpLocked && <p role="alert">{t("otp-locked")}</p>}
                     <label className="mb-2">{t("enter-otp")}</label>
                     <input
                       onInvalid={(e) =>
@@ -690,15 +705,22 @@ function UserProfile() {
                       placeholder={t("otp-placeholder")}
                       value={otp}
                       onChange={(e) => setOtp(e.target.value)}
+                      disabled={otpLocked}
                     />
                   </div>
                   <div className="px-6 mb-3">
-                    <button type="submit" className="op-btn op-btn-primary">
+                    <button
+                      type="submit"
+                      className="op-btn op-btn-primary"
+                      disabled={otpLocked}
+                    >
                       {t("verify")}
                     </button>
                     <button
                       className="op-btn op-btn-secondary ml-2"
+                      type="button"
                       onClick={(e) => handleResend(e)}
+                      disabled={otpLocked}
                     >
                       {t("resend")}
                     </button>

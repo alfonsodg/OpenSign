@@ -42,9 +42,11 @@ export const flattenPdf = async pdfFile => {
   // invalidating the signature or dropping signature widgets.
   try {
     const acroFormEntry = pdfDoc.catalog.get(PDFName.of('AcroForm'));
-    const acroForm = pdfDoc.context.lookupMaybe
-      ? pdfDoc.context.lookupMaybe(acroFormEntry, PDFDict)
-      : pdfDoc.context.lookup(acroFormEntry);
+    const acroForm = acroFormEntry
+      ? pdfDoc.context.lookupMaybe
+        ? pdfDoc.context.lookupMaybe(acroFormEntry, PDFDict)
+        : pdfDoc.context.lookup(acroFormEntry, PDFDict)
+      : undefined;
     if (acroForm) {
       const sigFlags = acroForm.get(PDFName.of('SigFlags'));
       if (sigFlags && Number(sigFlags) > 0) {
@@ -62,98 +64,65 @@ export const flattenPdf = async pdfFile => {
       }
     }
   } catch {
-    // If AcroForm inspection fails, continue with normal flatten.
+    // Leave unreadable forms untouched rather than stripping visible values.
+    return await pdfDoc.save({ useObjectStreams: false });
   }
 
-  // Preserve existing digital signatures: if the document contains a
-  // signature field (SigFlags or /FT /Sig), skip flattening to avoid
-  // invalidating the signature or dropping signature widgets.
+  // pdf-lib cannot flatten XFA forms. Keep them intact so PDF viewers can
+  // continue rendering the visible XFA values instead of deleting the data.
   try {
     const acroFormEntry = pdfDoc.catalog.get(PDFName.of('AcroForm'));
-    const acroForm = pdfDoc.context.lookupMaybe
-      ? pdfDoc.context.lookupMaybe(acroFormEntry)
-      : pdfDoc.context.lookup(acroFormEntry);
-    if (acroForm) {
-      const sigFlags = acroForm.get(PDFName.of('SigFlags'));
-      if (sigFlags && Number(sigFlags) > 0) {
-        return pdfFile;
-      }
-      const fieldsRef = acroForm.get(PDFName.of('Fields'));
-      const fields = fieldsRef ? pdfDoc.context.lookup(fieldsRef) : null;
-      if (fields && fields.asArray) {
-        for (const fRef of fields.asArray()) {
-          const f = pdfDoc.context.lookup(fRef);
-          const ft = f?.get(PDFName.of('FT'));
-          if (ft && ft.toString() === '/Sig') {
-            return pdfFile;
-          }
-          const kidsRef = f?.get(PDFName.of('Kids'));
-          const kids = kidsRef ? pdfDoc.context.lookup(kidsRef) : null;
-          if (kids && kids.asArray) {
-            for (const kRef of kids.asArray()) {
-              const k = pdfDoc.context.lookup(kRef);
-              const kft = k?.get(PDFName.of('FT'));
-              if (kft && kft.toString() === '/Sig') {
-                return pdfFile;
-              }
-            }
-          }
-        }
-      }
+    const acroForm = acroFormEntry
+      ? pdfDoc.context.lookupMaybe
+        ? pdfDoc.context.lookupMaybe(acroFormEntry, PDFDict)
+        : pdfDoc.context.lookup(acroFormEntry, PDFDict)
+      : undefined;
+    if (acroForm?.get(PDFName.of('XFA'))) {
+      return await pdfDoc.save({ useObjectStreams: false });
     }
   } catch {
-    // If AcroForm inspection fails, continue with normal flatten.
+    return await pdfDoc.save({ useObjectStreams: false });
+  }
+
+  let form;
+  let fields;
+  try {
+    form = pdfDoc.getForm();
+    fields = form.getFields();
+  } catch {
+    // Leave unreadable forms untouched rather than stripping visible values.
+    return await pdfDoc.save({ useObjectStreams: false });
+  }
+
+  for (const field of fields) {
+    if (field.constructor.name === 'PDFSignature') {
+      try {
+        form.removeField(field);
+      } catch {
+        // Preserve the document if a signature field cannot be safely removed.
+        return await pdfDoc.save({ useObjectStreams: false });
+      }
+    }
+  }
+
+  fields = form.getFields();
+  if (fields.length === 0) {
+    return await pdfDoc.save({ useObjectStreams: false });
   }
 
   try {
-    const acroFormEntry = pdfDoc.catalog.get(PDFName.of('AcroForm'));
-    const acroForm = pdfDoc.context.lookupMaybe
-      ? pdfDoc.context.lookupMaybe(acroFormEntry)
-      : pdfDoc.context.lookup(acroFormEntry);
-
-    if (acroForm && typeof acroForm.set === 'function') {
-      // Avoid pdf-lib form APIs here; some malformed PDFs crash while
-      // iterating/removing fields. Clearing /Fields directly is safer.
-      acroForm.set(PDFName.of('Fields'), pdfDoc.context.obj([]));
-      acroForm.delete(PDFName.of('XFA'));
-      acroForm.delete(PDFName.of('SigFlags'));
-    }
+    // Native flattening copies widget appearance streams to page content.
+    form.flatten();
   } catch {
-    // If AcroForm is malformed, continue with page annotation cleanup.
-  }
-
-  for (const page of pdfDoc.getPages()) {
-    try {
-      const annotationsRef = page.node.get(PDFName.of('Annots'));
-      if (!annotationsRef) continue;
-
-      const annotations = pdfDoc.context.lookup(annotationsRef);
-      if (!annotations || !annotations.asArray) continue;
-
-      const filtered = annotations.asArray().filter(annotRef => {
-        try {
-          const annot = pdfDoc.context.lookup(annotRef);
-          const subtype = annot?.get(PDFName.of('Subtype'));
-          return subtype?.toString() !== '/Widget';
-        } catch {
-          return true;
-        }
-      });
-
-      if (filtered.length === 0) {
-        page.node.delete(PDFName.of('Annots'));
-      } else {
-        page.node.set(PDFName.of('Annots'), pdfDoc.context.obj(filtered));
-      }
-    } catch {
-      // best effort cleanup
-    }
+    // Do not clear fields if flattening fails; their appearances may hold the
+    // only copy of the values displayed by PDF viewers.
+    return await pdfDoc.save({ useObjectStreams: false });
   }
 
   try {
     pdfDoc.catalog.delete(PDFName.of('AcroForm'));
   } catch {
-    // best effort cleanup
+    // The pages are already flattened; removing an empty form is best effort.
   }
 
   return await pdfDoc.save({ useObjectStreams: false });

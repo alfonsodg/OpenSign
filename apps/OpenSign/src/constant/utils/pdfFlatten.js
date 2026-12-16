@@ -22,9 +22,11 @@ export const flattenPdf = async (pdfFile) => {
   // signature field (SigFlags or /FT /Sig), skip flattening entirely.
   try {
     const acroFormEntry = pdfDoc.catalog.get(PDFName.of("AcroForm"));
-    const acroForm = pdfDoc.context.lookupMaybe
-      ? pdfDoc.context.lookupMaybe(acroFormEntry, PDFDict)
-      : pdfDoc.context.lookup(acroFormEntry);
+    const acroForm = acroFormEntry
+      ? pdfDoc.context.lookupMaybe
+        ? pdfDoc.context.lookupMaybe(acroFormEntry, PDFDict)
+        : pdfDoc.context.lookup(acroFormEntry, PDFDict)
+      : undefined;
     if (acroForm) {
       const sigFlags = acroForm.get(PDFName.of("SigFlags"));
       if (sigFlags && Number(sigFlags) > 0) {
@@ -40,42 +42,25 @@ export const flattenPdf = async (pdfFile) => {
       }
     }
   } catch {
-    // continue with normal flatten
+    // Preserve a form if its AcroForm dictionary cannot be read safely.
+    return await pdfDoc.save({ useObjectStreams: false });
   }
 
-  // Preserve existing digital signatures: if the document contains a
-  // signature field (SigFlags or /FT /Sig), skip flattening entirely.
+  // Keep XFA data intact because pdf-lib cannot flatten it without losing the
+  // values rendered by PDF viewers.
   try {
     const acroFormEntry = pdfDoc.catalog.get(PDFName.of("AcroForm"));
-    const acroForm = pdfDoc.context.lookupMaybe
-      ? pdfDoc.context.lookupMaybe(acroFormEntry)
-      : pdfDoc.context.lookup(acroFormEntry);
-    if (acroForm) {
-      const sigFlags = acroForm.get(PDFName.of("SigFlags"));
-      if (sigFlags && Number(sigFlags) > 0) {
-        return pdfFile;
-      }
-      const fieldsRef = acroForm.get(PDFName.of("Fields"));
-      const fields = fieldsRef ? pdfDoc.context.lookup(fieldsRef) : null;
-      if (fields && fields.asArray) {
-        for (const fRef of fields.asArray()) {
-          const f = pdfDoc.context.lookup(fRef);
-          const ft = f?.get(PDFName.of("FT"));
-          if (ft && ft.toString() === "/Sig") return pdfFile;
-          const kidsRef = f?.get(PDFName.of("Kids"));
-          const kids = kidsRef ? pdfDoc.context.lookup(kidsRef) : null;
-          if (kids && kids.asArray) {
-            for (const kRef of kids.asArray()) {
-              const k = pdfDoc.context.lookup(kRef);
-              const kft = k?.get(PDFName.of("FT"));
-              if (kft && kft.toString() === "/Sig") return pdfFile;
-            }
-          }
-        }
-      }
+    const acroForm = acroFormEntry
+      ? pdfDoc.context.lookupMaybe
+        ? pdfDoc.context.lookupMaybe(acroFormEntry, PDFDict)
+        : pdfDoc.context.lookup(acroFormEntry, PDFDict)
+      : undefined;
+    if (acroForm?.get(PDFName.of("XFA"))) {
+      return await pdfDoc.save({ useObjectStreams: false });
     }
   } catch {
-    // continue with normal flatten
+    // Preserve a form if its AcroForm dictionary cannot be read safely.
+    return await pdfDoc.save({ useObjectStreams: false });
   }
 
   let form;
@@ -86,23 +71,41 @@ export const flattenPdf = async (pdfFile) => {
     return await pdfDoc.save({ useObjectStreams: false });
   }
 
-  // If any signature field exists, skip flatten to preserve it.
+  let fields;
   try {
-    const sigField = form
-      .getFields()
-      .some((f) => f?.constructor?.name === "PDFSignature");
-    if (sigField) return pdfFile;
+    fields = form.getFields();
   } catch {
-    // continue
+    return await pdfDoc.save({ useObjectStreams: false });
+  }
+
+  // Signature fields are stripped, while other fields are flattened using
+  // their existing appearance streams so PDF viewer-rendered values survive.
+  for (const field of fields) {
+    if (field.constructor.name === "PDFSignature") {
+      try {
+        form.removeField(field);
+      } catch {
+        // The widget cleanup below still removes signature annotations.
+      }
+    }
+  }
+
+  fields = form.getFields();
+  if (fields.length > 0) {
+    try {
+      form.flatten();
+      _removeWidgetAnnotations(pdfDoc);
+      return await pdfDoc.save({ useObjectStreams: false });
+    } catch {
+      // Preserve the form and its appearance streams if flattening fails.
+      return await pdfDoc.save({ useObjectStreams: false });
+    }
   }
 
   const pages = pdfDoc.getPages();
 
   const helvetica = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const helveticaBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const zapf = await pdfDoc.embedFont(StandardFonts.ZapfDingbats);
-
-  const fields = form.getFields();
 
   for (const field of fields) {
     const type = field.constructor.name;
